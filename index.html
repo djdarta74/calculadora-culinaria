@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Calculadora Culinaria Pro | Supabase + GitHub</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; color: black !important; }
+      .bg-slate-900, .bg-slate-800 { background: white !important; border: 1px solid #ccc !important; color: black !important; }
+      .text-white, .text-slate-100, .text-slate-200, .text-amber-400, .text-emerald-400 { color: black !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+  <!-- Barra Superior -->
+  <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex flex-wrap items-center justify-between gap-4 no-print">
+    <div>
+      <h1 class="text-2xl font-bold text-amber-400">👨‍🍳 Calculadora Culinaria & Escandallo</h1>
+      <p class="text-xs text-slate-400">Conectado a Supabase • Escalado 2 a 200 comensales</p>
+    </div>
+    <div class="flex gap-2">
+      <button onclick="abrirModalNuevaReceta()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-semibold transition">
+        + Nueva Receta
+      </button>
+      <button onclick="window.print()" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-4 py-2 rounded-lg text-sm font-semibold transition">
+        🖨️ Imprimir Orden
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    
+    <!-- Panel Izquierdo: Filtros y Lista de Platos -->
+    <aside class="lg:col-span-4 space-y-4 no-print">
+      <div class="bg-slate-900 p-4 rounded-xl border border-slate-800">
+        <label class="block text-xs uppercase tracking-wider text-slate-400 mb-2">Categoría Culinaria</label>
+        <select id="filtroCategoria" onchange="filtrarRecetas()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400">
+          <option value="TODAS">Todas las Categorías</option>
+        </select>
+
+        <label class="block text-xs uppercase tracking-wider text-slate-400 mt-4 mb-2">Buscar Plato</label>
+        <input type="text" id="buscadorPlato" oninput="filtrarRecetas()" placeholder="Ej. Pabellón, Sushi, Pasticho..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400" />
+      </div>
+
+      <div id="listaRecetas" class="space-y-2 max-h-[65vh] overflow-y-auto pr-1">
+        <p class="text-sm text-slate-400 text-center py-8">Cargando recetas desde Supabase...</p>
+      </div>
+    </aside>
+
+    <!-- Panel Derecho: Detalle, Escalado, Costos y Relojes -->
+    <section id="panelDetalle" class="lg:col-span-8 space-y-6 hidden">
+      
+      <!-- Cabecera del Plato + Control de Comensales -->
+      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <span id="detCategoria" class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded bg-amber-500/20 text-amber-300"></span>
+          <h2 id="detNombre" class="text-3xl font-bold mt-2 text-white"></h2>
+        </div>
+
+        <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 min-w-[240px]">
+          <div class="flex justify-between items-center mb-1">
+            <span class="text-xs text-slate-400 uppercase font-semibold">Comensales</span>
+            <span id="numComensalesLabel" class="text-2xl font-extrabold text-amber-400">4</span>
+          </div>
+          <input type="range" id="sliderComensales" min="2" max="200" value="4" oninput="actualizarCalculos()" class="w-full accent-amber-400 cursor-pointer no-print" />
+          <div class="flex justify-between text-[11px] text-slate-500 mt-1 no-print">
+            <span>2 pers.</span>
+            <span>100 pers.</span>
+            <span>200 pers.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Reloj Maestro de Cocción Total + Resumen Financiero -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Reloj Maestro -->
+        <div class="bg-slate-900 p-5 rounded-xl border border-slate-800 flex items-center justify-between">
+          <div>
+            <p class="text-xs uppercase tracking-wider text-slate-400">⏱️ Reloj Maestro Cocción Total</p>
+            <p id="relojMaestroDisplay" class="text-3xl font-mono font-bold text-rose-400 mt-1">00:00</p>
+            <p class="text-xs text-slate-500 mt-1">Alerta para evitar que se pase el plato</p>
+          </div>
+          <div class="flex flex-col gap-1.5 no-print">
+            <button onclick="toggleRelojMaestro()" id="btnRelojMaestro" class="bg-rose-600 hover:bg-rose-500 text-white px-3 py-1.5 rounded text-xs font-bold">Iniciar</button>
+            <button onclick="resetRelojMaestro()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded text-xs">Reiniciar</button>
+          </div>
+        </div>
+
+        <!-- Costos y Margen -->
+        <div class="bg-slate-900 p-5 rounded-xl border border-slate-800 space-y-2">
+          <div class="flex justify-between text-sm">
+            <span class="text-slate-400">Costo Total Producción:</span>
+            <span id="costoTotalVal" class="font-bold text-white">$0.00</span>
+          </div>
+          <div class="flex justify-between text-sm">
+            <span class="text-slate-400">Costo por Ración:</span>
+            <span id="costoRacionVal" class="font-bold text-slate-200">$0.00</span>
+          </div>
+          <div class="flex justify-between items-center text-sm pt-1 border-t border-slate-800">
+            <span class="text-slate-400">Margen (%): <input type="number" id="inputMargen" value="35" min="0" max="90" onchange="actualizarCalculos()" class="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 text-center text-white ml-1" /></span>
+            <span class="text-emerald-400 font-bold text-base">PVP Sugerido: <span id="pvpSugeridoVal">$0.00</span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabla de Ingredientes Escalados -->
+      <div class="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center">
+          <h3 class="font-bold text-lg text-white">📋 Ingredientes Exactos Escalados</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-800/60 text-slate-400 uppercase text-xs">
+              <tr>
+                <th class="px-6 py-3">Ingrediente</th>
+                <th class="px-6 py-3">Cantidad Exacta</th>
+                <th class="px-6 py-3">Costo Estimado</th>
+              </tr>
+            </thead>
+            <tbody id="tablaIngredientes" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Preparación Paso a Paso con Temporizadores -->
+      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800 space-y-4">
+        <h3 class="font-bold text-lg text-white">🔥 Preparación Paso a Paso</h3>
+        <div id="listaPasos" class="space-y-3"></div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Modal para Agregar Nueva Receta a Supabase -->
+  <div id="modalNuevaReceta" class="fixed inset-0 bg-black/75 hidden items-center justify-center p-4 z-50 no-print">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-4">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-xl font-bold text-amber-400">Guardar Nueva Receta en Supabase</h3>
+        <button onclick="cerrarModalNuevaReceta()" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+        <div>
+          <label class="block text-slate-400 mb-1">Nombre del Plato</label>
+          <input id="newNombre" type="text" placeholder="Ej. Asado Negro" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-white" />
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Categoría</label>
+          <input id="newCategoria" type="text" placeholder="Ej. Cocina Venezolana" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-white" />
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Comensales Base</label>
+          <input id="newBase" type="number" value="4" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-white" />
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Tiempo Cocción Total (min)</label>
+          <input id="newTiempoTotal" type="number" value="30" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-white" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs uppercase text-slate-400 mb-1">Ingredientes (1 por línea: Nombre, Cantidad, Unidad, CostoUnitario)</label>
+        <textarea id="newIngredientes" rows="4" placeholder="Muchacho redondo, 1000, g, 0.008&#10;Papelón rallado, 250, g, 0.003" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-xs font-mono text-white"></textarea>
+      </div>
+
+      <div>
+        <label class="block text-xs uppercase text-slate-400 mb-1">Pasos de Preparación (1 por línea: Descripción | MinutosCocción)</label>
+        <textarea id="newPasos" rows="4" placeholder="Sellar la carne en caldero con papelón derretido | 15&#10;Cocinar tapado a fuego lento con aliños | 90" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-xs font-mono text-white"></textarea>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="cerrarModalNuevaReceta()" class="px-4 py-2 bg-slate-800 rounded-lg text-sm">Cancelar</button>
+        <button onclick="guardarRecetaSupabase()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-bold">Guardar en la Nube</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. CONFIGURACIÓN DE SUPABASE (REEMPLAZA CON TUS CREDENCIALES)
+    // =========================================================
+    const SUPABASE_URL = "https://ewnquoinsqtjawpplnfq.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_5zFJ5fANH95x76Pr2epVKw_ghf__ocT";
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let recetasData = [];
+    let recetaActiva = null;
+    let maestroSegundos = 0;
+    let maestroInterval = null;
+    let pasoIntervals = {};
+
+    async function cargarRecetas() {
+      const { data, error } = await db
+        .from('recetas')
+        .select('*, ingredientes(*), pasos_preparacion(*)')
+        .order('nombre', { ascending: true });
+
+      if (error) {
+        document.getElementById('listaRecetas').innerHTML = `<p class="text-rose-400 text-sm p-4">Error conectando a Supabase: ${error.message}. Verifica tus llaves API y que RLS esté desactivado.</p>`;
+        console.error(error);
+        return;
+      }
+
+      recetasData = data || [];
+      poblarFiltroCategorias();
+      filtrarRecetas();
+      if (recetasData.length > 0) seleccionarReceta(recetasData[0].id);
+    }
+
+    function poblarFiltroCategorias() {
+      const select = document.getElementById('filtroCategoria');
+      const categorias = [...new Set(recetasData.map(r => r.categoria))].sort();
+      select.innerHTML = `<option value="TODAS">Todas las Categorías (${recetasData.length})</option>` +
+        categorias.map(c => `<option value="${c}">${c}</option>`).join('');
+    }
+
+    function filtrarRecetas() {
+      const cat = document.getElementById('filtroCategoria').value;
+      const texto = document.getElementById('buscadorPlato').value.toLowerCase();
+      const filtradas = recetasData.filter(r =>
+        (cat === 'TODAS' || r.categoria === cat) &&
+        r.nombre.toLowerCase().includes(texto)
+      );
+
+      const contenedor = document.getElementById('listaRecetas');
+      contenedor.innerHTML = filtradas.map(r => `
+        <button onclick="seleccionarReceta('${r.id}')" class="w-full text-left p-3.5 rounded-xl border transition ${recetaActiva?.id === r.id ? 'bg-amber-500/15 border-amber-400' : 'bg-slate-900 border-slate-800 hover:border-slate-700'}">
+          <div class="text-[11px] text-amber-400 font-semibold uppercase">${r.categoria}</div>
+          <div class="font-bold text-white text-sm mt-0.5">${r.nombre}</div>
+          <div class="text-xs text-slate-400 mt-1">⏱️ ${r.tiempo_coccion_total} min cocción • Base: ${r.comensales_base} pers.</div>
+        </button>
+      `).join('');
+    }
+
+    function seleccionarReceta(id) {
+      recetaActiva = recetasData.find(r => r.id === id);
+      if (!recetaActiva) return;
+
+      document.getElementById('panelDetalle').classList.remove('hidden');
+      document.getElementById('detCategoria').textContent = recetaActiva.categoria;
+      document.getElementById('detNombre').textContent = recetaActiva.nombre;
+      document.getElementById('inputMargen').value = recetaActiva.margen_ganancia || 35;
+
+      clearInterval(maestroInterval);
+      maestroInterval = null;
+      document.getElementById('btnRelojMaestro').textContent = "Iniciar";
+      maestroSegundos = (recetaActiva.tiempo_coccion_total || 0) * 60;
+      actualizarDisplayMaestro();
+
+      filtrarRecetas();
+      actualizarCalculos();
+      renderizarPasos();
+    }
+
+    function actualizarCalculos() {
+      if (!recetaActiva) return;
+      const comensales = parseInt(document.getElementById('sliderComensales').value);
+      document.getElementById('numComensalesLabel').textContent = comensales;
+
+      const factor = comensales / (recetaActiva.comensales_base || 4);
+      let costoTotal = 0;
+
+      const tbody = document.getElementById('tablaIngredientes');
+      tbody.innerHTML = (recetaActiva.ingredientes || []).map(ing => {
+        const cantEscalada = ing.cantidad_base * factor;
+        const costoIng = cantEscalada * (ing.costo_unitario || 0);
+        costoTotal += costoIng;
+
+        return `
+          <tr>
+            <td class="px-6 py-3 font-medium text-white">${ing.nombre}</td>
+            <td class="px-6 py-3 font-bold text-amber-300">${cantEscalada.toFixed(1)} ${ing.unidad}</td>
+            <td class="px-6 py-3 text-slate-300">$${costoIng.toFixed(2)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      const margen = parseFloat(document.getElementById('inputMargen').value) || 0;
+      const costoRacion = costoTotal / comensales;
+      const pvp = margen < 100 ? costoRacion / (1 - margen / 100) : costoRacion * 2;
+
+      document.getElementById('costoTotalVal').textContent = `$${costoTotal.toFixed(2)}`;
+      document.getElementById('costoRacionVal').textContent = `$${costoRacion.toFixed(2)}`;
+      document.getElementById('pvpSugeridoVal').textContent = `$${pvp.toFixed(2)}`;
+    }
+
+    function renderizarPasos() {
+      Object.values(pasoIntervals).forEach(clearInterval);
+      pasoIntervals = {};
+
+      const pasosOrdenados = [...(recetaActiva.pasos_preparacion || [])].sort((a, b) => a.orden - b.orden);
+      const contenedor = document.getElementById('listaPasos');
+
+      contenedor.innerHTML = pasosOrdenados.map((p, idx) => `
+        <div class="bg-slate-800/70 border border-slate-700/80 p-4 rounded-xl flex flex-wrap items-center justify-between gap-4">
+          <div class="flex-1 min-w-[220px]">
+            <span class="text-xs font-bold text-amber-400 uppercase">Paso ${p.orden}</span>
+            <p class="text-sm text-slate-200 mt-1">${p.descripcion}</p>
+          </div>
+          ${p.tiempo_coccion_min > 0 ? `
+            <div class="flex items-center gap-2 bg-slate-900 px-3 py-2 rounded-lg border border-slate-700">
+              <span id="timerPaso_${idx}" data-seg="${p.tiempo_coccion_min * 60}" class="font-mono font-bold text-amber-300 text-sm">
+                ${formatearTiempo(p.tiempo_coccion_min * 60)}
+              </span>
+              <button onclick="iniciarTimerPaso(${idx})" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-2.5 py-1 rounded text-xs no-print">▶ / ⏸</button>
+            </div>
+          ` : ''}
+        </div>
+      `).join('');
+    }
+
+    function formatearTiempo(seg) {
+      const m = Math.floor(seg / 60).toString().padStart(2, '0');
+      const s = (seg % 60).toString().padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function actualizarDisplayMaestro() {
+      document.getElementById('relojMaestroDisplay').textContent = formatearTiempo(maestroSegundos);
+    }
+
+    function toggleRelojMaestro() {
+      const btn = document.getElementById('btnRelojMaestro');
+      if (maestroInterval) {
+        clearInterval(maestroInterval);
+        maestroInterval = null;
+        btn.textContent = "Reanudar";
+      } else {
+        btn.textContent = "Pausar";
+        maestroInterval = setInterval(() => {
+          if (maestroSegundos > 0) {
+            maestroSegundos--;
+            actualizarDisplayMaestro();
+          } else {
+            clearInterval(maestroInterval);
+            alert("⏰ ¡TIEMPO TOTAL DE COCCIÓN COMPLETADO! Revisa el plato para evitar que se pase.");
+          }
+        }, 1000);
+      }
+    }
+
+    function resetRelojMaestro() {
+      clearInterval(maestroInterval);
+      maestroInterval = null;
+      document.getElementById('btnRelojMaestro').textContent = "Iniciar";
+      maestroSegundos = (recetaActiva?.tiempo_coccion_total || 0) * 60;
+      actualizarDisplayMaestro();
+    }
+
+    function iniciarTimerPaso(idx) {
+      if (pasoIntervals[idx]) {
+        clearInterval(pasoIntervals[idx]);
+        delete pasoIntervals[idx];
+        return;
+      }
+      const el = document.getElementById(`timerPaso_${idx}`);
+      pasoIntervals[idx] = setInterval(() => {
+        let seg = parseInt(el.dataset.seg);
+        if (seg > 0) {
+          seg--;
+          el.dataset.seg = seg;
+          el.textContent = formatearTiempo(seg);
+        } else {
+          clearInterval(pasoIntervals[idx]);
+          delete pasoIntervals[idx];
+          alert(`🔔 ¡Paso ${idx + 1} finalizado!`);
+        }
+      }, 1000);
+    }
+
+    function abrirModalNuevaReceta() {
+      document.getElementById('modalNuevaReceta').classList.remove('hidden');
+      document.getElementById('modalNuevaReceta').classList.add('flex');
+    }
+
+    function cerrarModalNuevaReceta() {
+      document.getElementById('modalNuevaReceta').classList.add('hidden');
+      document.getElementById('modalNuevaReceta').classList.remove('flex');
+    }
+
+    async function guardarRecetaSupabase() {
+      const nombre = document.getElementById('newNombre').value.trim();
+      const categoria = document.getElementById('newCategoria').value.trim() || 'General';
+      const comensales_base = parseInt(document.getElementById('newBase').value) || 4;
+      const tiempo_coccion_total = parseInt(document.getElementById('newTiempoTotal').value) || 0;
+
+      if (!nombre) return alert("Escribe el nombre del plato.");
+
+      const { data: recCreada, error } = await db
+        .from('recetas')
+        .insert([{ nombre, categoria, comensales_base, tiempo_coccion_total, margen_ganancia: 35 }])
+        .select()
+        .single();
+
+      if (error) return alert("Error guardando receta: " + error.message);
+
+      const lineasIng = document.getElementById('newIngredientes').value.split('\n').filter(l => l.trim());
+      const ings = lineasIng.map(l => {
+        const [n, c, u, cost] = l.split(',').map(x => x.trim());
+        return {
+          receta_id: recCreada.id,
+          nombre: n,
+          cantidad_base: parseFloat(c) || 0,
+          unidad: u || 'g',
+          costo_unitario: parseFloat(cost) || 0
+        };
+      });
+      if (ings.length > 0) await db.from('ingredientes').insert(ings);
+
+      const lineasPasos = document.getElementById('newPasos').value.split('\n').filter(l => l.trim());
+      const pasos = lineasPasos.map((l, i) => {
+        const [desc, min] = l.split('|').map(x => x.trim());
+        const mins = parseInt(min) || 0;
+        return {
+          receta_id: recCreada.id,
+          orden: i + 1,
+          descripcion: desc,
+          tiempo_coccion_min: mins,
+          requiere_reloj: mins > 0
+        };
+      });
+      if (pasos.length > 0) await db.from('pasos_preparacion').insert(pasos);
+
+      cerrarModalNuevaReceta();
+      await cargarRecetas();
+      seleccionarReceta(recCreada.id);
+    }
+
+    cargarRecetas();
+  </script>
+</body>
+</html>
